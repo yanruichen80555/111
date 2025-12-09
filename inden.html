@@ -1,0 +1,185 @@
+import pygame
+import random
+import sys
+
+# --- 遊戲設定 ---
+pygame.init()
+WIDTH, HEIGHT = 800, 300
+SCREEN = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("恐龍跳跳 (Dino Jump)")
+
+# 顏色
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+
+# 時脈
+CLOCK = pygame.time.Clock()
+FPS = 60
+GAME_SPEED = 5 # 初始遊戲速度
+
+# 字體
+FONT = pygame.font.Font(None, 36)
+
+# --- 載入圖片 (假設檔案名為 dino.png 和 cactus.png) ---
+try:
+    DINO_IMG = pygame.image.load('dino.png').convert_alpha()
+    CACTUS_IMG = pygame.image.load('cactus.png').convert_alpha()
+    # 調整圖片大小以符合遊戲畫面
+    DINO_IMG = pygame.transform.scale(DINO_IMG, (50, 50))
+    CACTUS_IMG = pygame.transform.scale(CACTUS_IMG, (30, 50))
+except pygame.error as e:
+    print(f"錯誤: 圖片載入失敗 - {e}")
+    print("請確保 'dino.png' 和 'cactus.png' 在同一個資料夾中。")
+    # 如果圖片載入失敗，我們使用一個紅色的方塊來代替恐龍
+    DINO_IMG = pygame.Surface((50, 50))
+    DINO_IMG.fill((255, 0, 0))
+    CACTUS_IMG = pygame.Surface((30, 50))
+    CACTUS_IMG.fill((0, 255, 0))
+
+
+# --- 恐龍類別 ---
+class Dino(pygame.sprite.Sprite):
+    def __init__(self):
+        super().__init__()
+        self.image = DINO_IMG
+        self.rect = self.image.get_rect()
+        self.rect.x = 50
+        self.rect.y = HEIGHT - 50 - self.rect.height # 地板位置
+        self.y_start = self.rect.y
+        self.is_jumping = False
+        self.jump_vel = 0 # 跳躍速度
+
+    def update(self):
+        # 跳躍邏輯
+        if self.is_jumping:
+            self.rect.y -= self.jump_vel
+            self.jump_vel -= 1 # 重力
+            
+            # 落地
+            if self.rect.y >= self.y_start:
+                self.rect.y = self.y_start
+                self.is_jumping = False
+                self.jump_vel = 0
+
+    def jump(self):
+        if not self.is_jumping:
+            self.is_jumping = True
+            self.jump_vel = 15 # 初始跳躍力道
+
+# --- 仙人掌類別 ---
+class Cactus(pygame.sprite.Sprite):
+    def __init__(self):
+        super().__init__()
+        self.image = CACTUS_IMG
+        self.rect = self.image.get_rect()
+        self.rect.x = WIDTH
+        self.rect.y = HEIGHT - 50 - self.rect.height # 地板位置
+
+    def update(self):
+        self.rect.x -= GAME_SPEED
+        # 移除跑出螢幕的仙人掌
+        if self.rect.x < -self.rect.width:
+            self.kill()
+
+# --- 遊戲主循環函數 ---
+def game_loop():
+    global GAME_SPEED
+    
+    running = True
+    game_over = False
+    score = 0
+    GAME_SPEED = 5 # 重置速度
+    
+    # 創建精靈群組
+    all_sprites = pygame.sprite.Group()
+    cacti_group = pygame.sprite.Group()
+
+    # 創建恐龍
+    dino = Dino()
+    all_sprites.add(dino)
+
+    # 用於控制障礙物生成的計數器
+    obstacle_timer = 0
+    OBSTACLE_INTERVAL = 90 # 初始間隔，約 1.5 秒 (90 frames)
+    
+    def display_score():
+        text = FONT.render(f"得分: {score}", True, BLACK)
+        SCREEN.blit(text, (WIDTH - text.get_width() - 10, 10))
+
+    def check_collision():
+        # 檢查恐龍與仙人掌的碰撞
+        return pygame.sprite.spritecollideany(dino, cacti_group)
+
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            
+            if not game_over:
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_SPACE or event.key == pygame.K_UP:
+                        dino.jump()
+            else:
+                # 遊戲結束時，按下空白鍵重啟
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_SPACE:
+                        game_loop() # 重新開始遊戲
+                        return
+
+        # --- 遊戲邏輯更新 (只在遊戲進行時) ---
+        if not game_over:
+            # 更新分數
+            score += 1
+            if score % 100 == 0:
+                GAME_SPEED += 0.5 # 每 100 分加速
+
+            # 障礙物生成
+            obstacle_timer += 1
+            if obstacle_timer >= OBSTACLE_INTERVAL:
+                new_cactus = Cactus()
+                all_sprites.add(new_cactus)
+                cacti_group.add(new_cactus)
+                
+                # 隨機化下一個障礙物間隔
+                OBSTACLE_INTERVAL = random.randint(50, 150)
+                obstacle_timer = 0
+
+            # 更新所有精靈
+            all_sprites.update()
+            
+            # 碰撞檢查
+            if check_collision():
+                game_over = True
+        
+        # --- 繪圖 ---
+        SCREEN.fill(WHITE)
+
+        # 畫出地板線
+        pygame.draw.line(SCREEN, BLACK, (0, HEIGHT - 50), (WIDTH, HEIGHT - 50), 2)
+        
+        # 繪製所有精靈
+        all_sprites.draw(SCREEN)
+
+        # 顯示分數
+        display_score()
+
+        # 遊戲結束畫面
+        if game_over:
+            game_over_text = FONT.render("遊戲結束！按空白鍵重玩", True, BLACK)
+            text_rect = game_over_text.get_rect(center=(WIDTH // 2, HEIGHT // 2))
+            SCREEN.blit(game_over_text, text_rect)
+            
+            # 避免遊戲結束後恐龍持續更新
+            pass
+        
+        # 刷新螢幕
+        pygame.display.flip()
+        
+        # 控制遊戲幀率
+        CLOCK.tick(FPS)
+
+    pygame.quit()
+    sys.exit()
+
+if __name__ == "__main__":
+    game_loop()
