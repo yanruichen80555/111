@@ -1,185 +1,312 @@
-import pygame
-import random
-import sys
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>恐龍仙人跳</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 使用 Inter 字體 */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7; /* 淺灰色背景 */
+        }
+        
+        #gameContainer {
+            position: relative;
+            height: 300px; /* 遊戲區域高度 */
+            width: 90%;
+            max-width: 800px;
+            overflow: hidden;
+            border-bottom: 4px solid #333; /* 地面線 */
+            background-color: #fff;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+        }
 
-# --- 遊戲設定 ---
-pygame.init()
-WIDTH, HEIGHT = 800, 300
-SCREEN = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("恐龍跳跳 (Dino Jump)")
+        .dino {
+            position: absolute;
+            bottom: 0;
+            left: 50px;
+            width: 40px;
+            height: 40px;
+            line-height: 40px;
+            text-align: center;
+            font-size: 32px;
+            /* 恐龍的簡易視覺樣式 */
+            background-color: transparent;
+            /* --------------------------------- */
+            /* 新增: 預設水平翻轉，讓恐龍朝向右邊 */
+            transform: scaleX(-1); 
+            /* --------------------------------- */
+            transform-origin: center bottom;
+            transition: transform 0.1s ease-out; /* 輕微的動畫效果 */
+        }
 
-# 顏色
-WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)
+        .obstacle {
+            position: absolute;
+            bottom: 0;
+            width: 20px;
+            height: 40px;
+            background-color: #4CAF50; /* 障礙物顏色 (綠色仙人掌) */
+            border-radius: 4px;
+        }
 
-# 時脈
-CLOCK = pygame.time.Clock()
-FPS = 60
-GAME_SPEED = 5 # 初始遊戲速度
+        /* 遊戲結束覆蓋層 */
+        #gameOver {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(255, 255, 255, 0.9);
+            z-index: 10;
+        }
+        
+        .jump-animation {
+            animation: jump 0.5s ease-out;
+        }
 
-# 字體
-FONT = pygame.font.Font(None, 36)
+        @keyframes jump {
+            /* 由於我們將跳躍動畫改為直接在 JS 中控制，這裡的 @keyframes jump 不再使用 */
+            0% { transform: translateY(0) scaleX(-1); }
+            50% { transform: translateY(-100px) scaleX(-1); }
+            100% { transform: translateY(0) scaleX(-1); }
+        }
 
-# --- 載入圖片 (假設檔案名為 dino.png 和 cactus.png) ---
-try:
-    DINO_IMG = pygame.image.load('dino.png').convert_alpha()
-    CACTUS_IMG = pygame.image.load('cactus.png').convert_alpha()
-    # 調整圖片大小以符合遊戲畫面
-    DINO_IMG = pygame.transform.scale(DINO_IMG, (50, 50))
-    CACTUS_IMG = pygame.transform.scale(CACTUS_IMG, (30, 50))
-except pygame.error as e:
-    print(f"錯誤: 圖片載入失敗 - {e}")
-    print("請確保 'dino.png' 和 'cactus.png' 在同一個資料夾中。")
-    # 如果圖片載入失敗，我們使用一個紅色的方塊來代替恐龍
-    DINO_IMG = pygame.Surface((50, 50))
-    DINO_IMG.fill((255, 0, 0))
-    CACTUS_IMG = pygame.Surface((30, 50))
-    CACTUS_IMG.fill((0, 255, 0))
+        /* 按鈕樣式 */
+        .game-button {
+            transition: all 0.2s;
+        }
+        .game-button:hover {
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transform: translateY(-1px);
+        }
+        .game-button:active {
+            transform: translateY(1px);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4 bg-gray-100">
 
+    <div class="p-6 bg-white rounded-xl shadow-2xl mb-6 w-full max-w-xl">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2 text-center">恐龍仙人跳 - 跳躍挑戰</h1>
+        <p class="text-gray-500 text-center mb-4">按下 <span class="font-mono font-bold text-purple-600">空格鍵</span> 或 <span class="font-bold text-indigo-600">輕觸遊戲區域</span> 來開始和跳躍！</p>
+    </div>
 
-# --- 恐龍類別 ---
-class Dino(pygame.sprite.Sprite):
-    def __init__(self):
-        super().__init__()
-        self.image = DINO_IMG
-        self.rect = self.image.get_rect()
-        self.rect.x = 50
-        self.rect.y = HEIGHT - 50 - self.rect.height # 地板位置
-        self.y_start = self.rect.y
-        self.is_jumping = False
-        self.jump_vel = 0 # 跳躍速度
+    <!-- 遊戲區域 -->
+    <div id="gameContainer" class="rounded-lg">
+        <div id="dino" class="dino">🦖</div>
+        
+        <!-- 遊戲結束畫面 -->
+        <div id="gameOver" class="flex flex-col items-center justify-center">
+            <h2 class="text-4xl font-extrabold text-red-600 mb-4">遊戲結束！</h2>
+            <p id="finalScoreText" class="text-xl text-gray-700 mb-6">您的分數：0</p>
+            <button id="restartButton" class="game-button px-6 py-3 bg-indigo-500 text-white font-bold rounded-lg shadow-md hover:bg-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                重新開始
+            </button>
+        </div>
+    </div>
 
-    def update(self):
-        # 跳躍邏輯
-        if self.is_jumping:
-            self.rect.y -= self.jump_vel
-            self.jump_vel -= 1 # 重力
+    <!-- 分數顯示 -->
+    <div class="mt-4 p-4 bg-gray-800 text-white rounded-lg w-full max-w-xl flex justify-between items-center shadow-lg">
+        <span class="text-lg font-semibold">分數：</span>
+        <span id="score" class="text-3xl font-bold text-yellow-400">0</span>
+    </div>
+
+    <script>
+        // 遊戲元素
+        const gameContainer = document.getElementById('gameContainer');
+        const dino = document.getElementById('dino');
+        const scoreDisplay = document.getElementById('score');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreText = document.getElementById('finalScoreText');
+        const restartButton = document.getElementById('restartButton');
+
+        // 遊戲狀態變數
+        let isJumping = false;
+        let isGameOver = true;
+        let score = 0;
+        let gameSpeed = 5; // 遊戲速度 (像素/幀)
+        let frameCount = 0;
+        let gameLoopId;
+
+        // --- 恐龍跳躍邏輯 ---
+        function jump() {
+            if (isJumping) return;
             
-            # 落地
-            if self.rect.y >= self.y_start:
-                self.rect.y = self.y_start
-                self.is_jumping = False
-                self.jump_vel = 0
+            isJumping = true;
+            // ---------------------------------
+            // 更新: 跳躍時同時保持 scaleX(-1) 翻轉
+            dino.style.transform = 'translateY(-100px) scaleX(-1)'; // 跳躍高度
 
-    def jump(self):
-        if not self.is_jumping:
-            self.is_jumping = True
-            self.jump_vel = 15 # 初始跳躍力道
+            // 0.5 秒後回到地面
+            setTimeout(() => {
+                // 更新: 回到地面時同時保持 scaleX(-1) 翻轉
+                dino.style.transform = 'translateY(0) scaleX(-1)';
+                isJumping = false;
+            }, 500);
+            // ---------------------------------
+        }
 
-# --- 仙人掌類別 ---
-class Cactus(pygame.sprite.Sprite):
-    def __init__(self):
-        super().__init__()
-        self.image = CACTUS_IMG
-        self.rect = self.image.get_rect()
-        self.rect.x = WIDTH
-        self.rect.y = HEIGHT - 50 - self.rect.height # 地板位置
+        // 監聽鍵盤事件 (空格鍵)
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault(); // 防止頁面滾動
+                if (isGameOver) {
+                    startGame();
+                } else {
+                    jump();
+                }
+            }
+        });
 
-    def update(self):
-        self.rect.x -= GAME_SPEED
-        # 移除跑出螢幕的仙人掌
-        if self.rect.x < -self.rect.width:
-            self.kill()
+        // 監聽觸控事件 (點擊遊戲區域)
+        gameContainer.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (isGameOver) {
+                startGame();
+            } else {
+                jump();
+            }
+        });
 
-# --- 遊戲主循環函數 ---
-def game_loop():
-    global GAME_SPEED
-    
-    running = True
-    game_over = False
-    score = 0
-    GAME_SPEED = 5 # 重置速度
-    
-    # 創建精靈群組
-    all_sprites = pygame.sprite.Group()
-    cacti_group = pygame.sprite.Group()
-
-    # 創建恐龍
-    dino = Dino()
-    all_sprites.add(dino)
-
-    # 用於控制障礙物生成的計數器
-    obstacle_timer = 0
-    OBSTACLE_INTERVAL = 90 # 初始間隔，約 1.5 秒 (90 frames)
-    
-    def display_score():
-        text = FONT.render(f"得分: {score}", True, BLACK)
-        SCREEN.blit(text, (WIDTH - text.get_width() - 10, 10))
-
-    def check_collision():
-        # 檢查恐龍與仙人掌的碰撞
-        return pygame.sprite.spritecollideany(dino, cacti_group)
-
-    while running:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
+        // --- 障礙物邏輯 ---
+        function createObstacle() {
+            const obstacle = document.createElement('div');
+            obstacle.classList.add('obstacle');
+            // 隨機障礙物高度，增加變化性
+            const height = Math.random() > 0.5 ? 40 : 60;
+            obstacle.style.height = height + 'px';
             
-            if not game_over:
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_SPACE or event.key == pygame.K_UP:
-                        dino.jump()
-            else:
-                # 遊戲結束時，按下空白鍵重啟
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_SPACE:
-                        game_loop() # 重新開始遊戲
-                        return
+            // 障礙物初始位置在遊戲區域最右邊
+            obstacle.style.left = gameContainer.offsetWidth + 'px'; 
 
-        # --- 遊戲邏輯更新 (只在遊戲進行時) ---
-        if not game_over:
-            # 更新分數
-            score += 1
-            if score % 100 == 0:
-                GAME_SPEED += 0.5 # 每 100 分加速
+            gameContainer.appendChild(obstacle);
+            
+            // 設定障礙物移動和移除邏輯
+            function moveObstacle() {
+                if (isGameOver) {
+                    gameContainer.removeChild(obstacle);
+                    return;
+                }
 
-            # 障礙物生成
-            obstacle_timer += 1
-            if obstacle_timer >= OBSTACLE_INTERVAL:
-                new_cactus = Cactus()
-                all_sprites.add(new_cactus)
-                cacti_group.add(new_cactus)
+                let currentLeft = parseFloat(obstacle.style.left);
+                currentLeft -= gameSpeed;
+                obstacle.style.left = currentLeft + 'px';
+
+                // 檢查碰撞
+                checkCollision(obstacle);
+
+                // 障礙物移出畫面後移除
+                if (currentLeft < -obstacle.offsetWidth) {
+                    gameContainer.removeChild(obstacle);
+                    score++; // 成功躲過，增加分數
+                    updateScore();
+                    return;
+                }
                 
-                # 隨機化下一個障礙物間隔
-                OBSTACLE_INTERVAL = random.randint(50, 150)
-                obstacle_timer = 0
+                // 每次幀更新時移動
+                requestAnimationFrame(moveObstacle);
+            }
 
-            # 更新所有精靈
-            all_sprites.update()
+            requestAnimationFrame(moveObstacle);
+        }
+
+        // --- 碰撞檢測 ---
+        function checkCollision(obstacle) {
+            const dinoRect = dino.getBoundingClientRect();
+            const obstacleRect = obstacle.getBoundingClientRect();
+            const gameContainerRect = gameContainer.getBoundingClientRect();
+
+            // 調整 Rects 以相對於 gameContainer 的座標
+            const dinoX = dinoRect.left - gameContainerRect.left;
+            const dinoY = dinoRect.bottom - gameContainerRect.bottom;
+            const dinoWidth = dinoRect.width;
+            const dinoHeight = dinoRect.height;
+
+            const obsX = obstacleRect.left - gameContainerRect.left;
+            const obsY = obstacleRect.bottom - gameContainerRect.bottom;
+            const obsWidth = obstacleRect.width;
+            const obsHeight = obstacleRect.height;
             
-            # 碰撞檢查
-            if check_collision():
-                game_over = True
-        
-        # --- 繪圖 ---
-        SCREEN.fill(WHITE)
+            // 碰撞條件：水平和垂直都重疊
+            const horizontalCollision = (dinoX + dinoWidth > obsX) && (dinoX < obsX + obsWidth);
+            const verticalCollision = (dinoY + dinoHeight > obsY) && (dinoY < obsY + obsHeight);
 
-        # 畫出地板線
-        pygame.draw.line(SCREEN, BLACK, (0, HEIGHT - 50), (WIDTH, HEIGHT - 50), 2)
-        
-        # 繪製所有精靈
-        all_sprites.draw(SCREEN)
+            if (horizontalCollision && verticalCollision) {
+                gameOver();
+            }
+        }
 
-        # 顯示分數
-        display_score()
+        // --- 遊戲主循環 ---
+        function gameLoop() {
+            if (isGameOver) return;
 
-        # 遊戲結束畫面
-        if game_over:
-            game_over_text = FONT.render("遊戲結束！按空白鍵重玩", True, BLACK)
-            text_rect = game_over_text.get_rect(center=(WIDTH // 2, HEIGHT // 2))
-            SCREEN.blit(game_over_text, text_rect)
+            frameCount++;
             
-            # 避免遊戲結束後恐龍持續更新
-            pass
-        
-        # 刷新螢幕
-        pygame.display.flip()
-        
-        # 控制遊戲幀率
-        CLOCK.tick(FPS)
+            // 每隔一段時間產生新的障礙物
+            // 速度越快，間隔越短
+            const spawnInterval = Math.max(50, 200 - gameSpeed * 5); 
+            if (frameCount % spawnInterval === 0) {
+                createObstacle();
+            }
+            
+            // 每 100 幀增加一點點速度 (讓遊戲越來越難)
+            if (frameCount % 100 === 0) {
+                 gameSpeed += 0.5;
+            }
 
-    pygame.quit()
-    sys.exit()
+            // 更新分數顯示 (在 obstacle 邏輯中更新)
+            
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
 
-if __name__ == "__main__":
-    game_loop()
+        // --- 分數更新 ---
+        function updateScore() {
+            scoreDisplay.textContent = score;
+            // 遊戲速度可以根據分數增加
+            // gameSpeed = 5 + Math.floor(score / 10) * 0.5;
+        }
+
+        // --- 遊戲開始 ---
+        function startGame() {
+            // 重置狀態
+            isGameOver = false;
+            score = 0;
+            gameSpeed = 5;
+            frameCount = 0;
+            updateScore();
+            gameOverScreen.style.display = 'none';
+
+            // 移除所有舊的障礙物
+            document.querySelectorAll('.obstacle').forEach(obs => obs.remove());
+            
+            // 開始遊戲循環
+            gameLoop();
+        }
+
+        // --- 遊戲結束 ---
+        function gameOver() {
+            isGameOver = true;
+            cancelAnimationFrame(gameLoopId); // 停止遊戲循環
+
+            // 顯示遊戲結束畫面
+            finalScoreText.textContent = `您的分數：${score}`;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        // 重新開始按鈕事件
+        restartButton.addEventListener('click', startGame);
+
+        // 初始設定：顯示開始提示
+        gameOverScreen.style.display = 'flex';
+        finalScoreText.textContent = '準備好了嗎？';
+        restartButton.textContent = '開始遊戲';
+
+    </script>
+</body>
+</html>
